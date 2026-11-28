@@ -53,6 +53,12 @@ lazy_static! {
     static ref DONE_LINE: Regex = Regex::new(r"^\s*[✔✘]\s+").unwrap();
     static ref SECTION_LINE: Regex = Regex::new(r"^(\s*)([^:\s][^:]*):\s*$").unwrap();
     static ref DUE_TAG: Regex = Regex::new(r"\s*@due\([^)]*\)").unwrap();
+    static ref DONE_ANY: Regex =
+        Regex::new(r"(?:^|\s)@done(?:\(([^)]*)\))?(?:\s|$)").unwrap();
+    static ref STRIP_DONE: Regex =
+        Regex::new(r"\s*@done(?:\([^)]*\))?").unwrap();
+    static ref STRIP_CANCELLED: Regex =
+        Regex::new(r"\s*@cancelled(?:\([^)]*\))?").unwrap();
 }
 
 fn add_months(date: NaiveDate, amount: i32) -> NaiveDate {
@@ -386,6 +392,30 @@ pub fn archive_completed(content: &str) -> Option<String> {
 }
 
 
+
+/// A task that gains an @done tag becomes done immediately. A missing or empty
+/// timestamp is filled with the current local date/time.
+pub fn resolve_done_tag(line: &str) -> Option<String> {
+    let caps = TASK_LINE.captures(line)?;
+    let indent = caps.get(1)?.as_str();
+    let symbol = caps.get(2)?.as_str();
+    let content = caps.get(3)?.as_str();
+    if symbol == "✔" {
+        return None;
+    }
+    let done = DONE_ANY.captures(content)?;
+    let timestamp = done
+        .get(1)
+        .map(|value| value.as_str().trim())
+        .filter(|value| !value.is_empty())
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| Local::now().format("%y-%m-%d %H:%M").to_string());
+    let cleaned = STRIP_DONE.replace_all(content, "");
+    let cleaned = STRIP_CANCELLED.replace_all(&cleaned, "");
+    let cleaned = SPACES.replace_all(&cleaned, " ").trim().to_string();
+    Some(format!("{}✔ {} @done({})", indent, cleaned, timestamp))
+}
+
 /// Resolve date keywords and tags on every task line in the document.
 pub fn resolve_file_dates(content: &str) -> Option<String> {
     let eol = if content.contains("\r\n") {
@@ -546,5 +576,15 @@ mod tests {
         assert!(output.contains(
             "Archive:\n\t✔ Parent @done(26-11-26 10:00)\n\t\t✔ Child @done(26-11-26 11:00)\n"
         ));
+    }
+
+    #[test]
+    fn done_tag_completes_task_and_fills_timestamp() {
+        let value = resolve_done_tag("  ☐ Call client @done @high").unwrap();
+        assert!(value.starts_with("  ✔ Call client @high @done("));
+        assert!(!value.contains("@done "));
+        let value = resolve_done_tag("  ☐ Call @done()").unwrap();
+        assert!(value.contains("@done(2"));
+        assert!(resolve_done_tag("  ✔ Call @done(26-11-26 10:00)").is_none());
     }
 }

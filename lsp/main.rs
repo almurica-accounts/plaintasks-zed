@@ -101,7 +101,17 @@ impl LanguageServer for Backend {
 
         let mut edits = Vec::new();
         for (line_number, line) in content.lines().enumerate() {
-            if let Some(resolved) = extra::resolve_date_tags(line) {
+            let mut updated = line.to_string();
+            let mut changed = false;
+            if let Some(resolved) = extra::resolve_date_tags(&updated) {
+                updated = resolved;
+                changed = true;
+            }
+            if let Some(completed) = extra::resolve_done_tag(&updated) {
+                updated = completed;
+                changed = true;
+            }
+            if changed {
                 edits.push(TextEdit {
                     range: Range {
                         start: Position {
@@ -113,7 +123,7 @@ impl LanguageServer for Backend {
                             character: u32::MAX,
                         },
                     },
-                    new_text: resolved,
+                    new_text: updated,
                 });
             }
         }
