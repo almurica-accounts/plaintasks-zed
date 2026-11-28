@@ -90,7 +90,7 @@ impl LanguageServer for Backend {
             loop {
                 notify.notified().await;
                 let mine = *generation.lock().await;
-                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 if *generation.lock().await != mine {
                     continue;
                 }
