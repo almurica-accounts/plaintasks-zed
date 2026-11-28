@@ -395,30 +395,6 @@ pub fn archive_completed(content: &str) -> Option<String> {
 
 
 
-/// A task that gains an @done tag becomes done immediately. A missing or empty
-/// timestamp is filled with the current local date/time.
-pub fn resolve_done_tag(line: &str) -> Option<String> {
-    let caps = TASK_LINE.captures(line)?;
-    let indent = caps.get(1)?.as_str();
-    let symbol = caps.get(2)?.as_str();
-    let content = caps.get(3)?.as_str();
-    if symbol == "✔" {
-        return None;
-    }
-    let done = DONE_ANY.captures(content)?;
-    let timestamp = done
-        .get(1)
-        .map(|value| value.as_str().trim())
-        .filter(|value| !value.is_empty())
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| Local::now().format("%y-%m-%d %H:%M").to_string());
-    let cleaned = STRIP_DONE.replace_all(content, "");
-    let cleaned = STRIP_CANCELLED.replace_all(&cleaned, "");
-    let cleaned = SPACES.replace_all(&cleaned, " ").trim().to_string();
-    Some(format!("{}✔ {} @done({})", indent, cleaned, timestamp))
-}
-
-
 /// A done task whose @done tag was removed reverts to pending.
 pub fn resolve_undone_tag(line: &str) -> Option<String> {
     let caps = TASK_LINE.captures(line)?;
@@ -440,10 +416,6 @@ pub fn resolve_line_all(line: &str) -> Option<String> {
     let mut current = line.to_string();
     let mut changed = false;
     if let Some(resolved) = resolve_date_tags(&current) {
-        current = resolved;
-        changed = true;
-    }
-    if let Some(resolved) = resolve_done_tag(&current) {
         current = resolved;
         changed = true;
     }
@@ -616,15 +588,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn done_tag_completes_task_and_fills_timestamp() {
-        let value = resolve_done_tag("  ☐ Call client @done @high").unwrap();
-        assert!(value.starts_with("  ✔ Call client @high @done("));
-        assert!(!value.contains("@done "));
-        let value = resolve_done_tag("  ☐ Call @done()").unwrap();
-        assert!(value.contains("@done(2"));
-        assert!(resolve_done_tag("  ✔ Call @done(26-11-26 10:00)").is_none());
-    }
 
     #[test]
     fn removing_done_tag_reverts_task() {

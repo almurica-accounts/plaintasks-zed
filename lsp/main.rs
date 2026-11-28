@@ -201,7 +201,7 @@ impl LanguageServer for Backend {
                 "in_3_days", "in_2_weeks",
                 "due", "section", "project",
                 "high", "medium", "low", "critical",
-                "done", "cancelled", "started", "est", "lasted",
+                "cancelled", "started", "est", "lasted",
                 "blocked", "waiting", "legacy_upstream_tag",
                 "specialized_agent_test_tag",
             ];
@@ -210,7 +210,7 @@ impl LanguageServer for Backend {
                 tags.insert(tag.to_string());
             }
 
-            let items: Vec<CompletionItem> = tags
+            let mut items: Vec<CompletionItem> = tags
                 .into_iter()
                 .map(|tag| CompletionItem {
                     label: format!("@{}", tag),
@@ -219,6 +219,41 @@ impl LanguageServer for Backend {
                     ..Default::default()
                 })
                 .collect();
+
+            // Accepting @done should complete the task in one atomic edit,
+            // instead of the live rewriter firing while the user is typing.
+            let line_number = params.text_document_position.position.line as usize;
+            let symbol_edit = doc.content.lines().nth(line_number).and_then(|line| {
+                let indent = line.chars().take_while(|ch| ch.is_whitespace()).count();
+                let symbol = line.chars().nth(indent)?;
+                if symbol == '☐' || symbol == '✘' {
+                    Some(TextEdit {
+                        range: Range {
+                            start: Position {
+                                line: line_number as u32,
+                                character: indent as u32,
+                            },
+                            end: Position {
+                                line: line_number as u32,
+                                character: (indent + 1) as u32,
+                            },
+                        },
+                        new_text: "✔".to_string(),
+                    })
+                } else {
+                    None
+                }
+            });
+            let timestamp = chrono::Local::now().format("%y-%m-%d %H:%M").to_string();
+            items.push(CompletionItem {
+                label: "@done".to_string(),
+                kind: Some(CompletionItemKind::KEYWORD),
+                insert_text: Some(format!("done({})$0", timestamp)),
+                insert_text_format: Some(InsertTextFormat::SNIPPET),
+                filter_text: Some("@done".to_string()),
+                additional_text_edits: symbol_edit.map(|edit| vec![edit]),
+                ..Default::default()
+            });
 
             return Ok(Some(CompletionResponse::Array(items)));
         }
