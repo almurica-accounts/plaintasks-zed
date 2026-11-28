@@ -3,6 +3,7 @@ mod extra;
 use lazy_static::lazy_static;
 use regex::Regex;
 use std::collections::HashMap;
+use std::sync::Arc;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
@@ -23,14 +24,18 @@ struct DocumentState {
 
 struct Backend {
     client: Client,
-    documents: tokio::sync::RwLock<HashMap<String, DocumentState>>,
+    documents: Arc<tokio::sync::RwLock<HashMap<String, DocumentState>>>,
+    resolve_gen: Arc<tokio::sync::Mutex<u64>>,
+    resolve_notify: Arc<tokio::sync::Notify>,
 }
 
 impl Backend {
     fn new(client: Client) -> Self {
         Self {
             client,
-            documents: tokio::sync::RwLock::new(HashMap::new()),
+            documents: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            resolve_gen: Arc::new(tokio::sync::Mutex::new(0)),
+            resolve_notify: Arc::new(tokio::sync::Notify::new()),
         }
     }
 
@@ -76,6 +81,65 @@ impl LanguageServer for Backend {
         self.client
             .log_message(MessageType::INFO, "PlainTasks LSP initialized")
             .await;
+
+        let client = self.client.clone();
+        let documents = self.documents.clone();
+        let generation = self.resolve_gen.clone();
+        let notify = self.resolve_notify.clone();
+        tokio::spawn(async move {
+            loop {
+                notify.notified().await;
+                let mine = *generation.lock().await;
+                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+                if *generation.lock().await != mine {
+                    continue;
+                }
+                let snapshot = documents
+                    .read()
+                    .await
+                    .iter()
+                    .map(|(uri, doc)| (uri.clone(), doc.content.clone()))
+                    .collect::<Vec<_>>();
+                for (uri, content) in snapshot {
+                    let mut edits = Vec::new();
+                    for (line_number, line) in content.lines().enumerate() {
+                        if let Some(resolved) = extra::resolve_line_all(line) {
+                            edits.push(TextEdit {
+                                range: Range {
+                                    start: Position {
+                                        line: line_number as u32,
+                                        character: 0,
+                                    },
+                                    end: Position {
+                                        line: line_number as u32,
+                                        character: u32::MAX,
+                                    },
+                                },
+                                new_text: resolved,
+                            });
+                        }
+                    }
+                    if edits.is_empty() {
+                        continue;
+                    }
+                    let Ok(url) = uri.parse::<Url>() else {
+                        continue;
+                    };
+                    let edit = WorkspaceEdit {
+                        changes: Some(HashMap::from([(url, edits)])),
+                        ..Default::default()
+                    };
+                    if let Err(error) = client.apply_edit(edit).await {
+                        client
+                            .log_message(
+                                MessageType::WARNING,
+                                format!("auto-resolve failed: {error}"),
+                            )
+                            .await;
+                    }
+                }
+            }
+        });
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
@@ -99,49 +163,14 @@ impl LanguageServer for Backend {
             doc.content = content.clone();
         }
 
-        let mut edits = Vec::new();
-        for (line_number, line) in content.lines().enumerate() {
-            let mut updated = line.to_string();
-            let mut changed = false;
-            if let Some(resolved) = extra::resolve_date_tags(&updated) {
-                updated = resolved;
-                changed = true;
-            }
-            if let Some(completed) = extra::resolve_done_tag(&updated) {
-                updated = completed;
-                changed = true;
-            }
-            if let Some(reverted) = extra::resolve_undone_tag(&updated) {
-                updated = reverted;
-                changed = true;
-            }
-            if changed {
-                edits.push(TextEdit {
-                    range: Range {
-                        start: Position {
-                            line: line_number as u32,
-                            character: 0,
-                        },
-                        end: Position {
-                            line: line_number as u32,
-                            character: u32::MAX,
-                        },
-                    },
-                    new_text: updated,
-                });
-            }
+        // Debounce rewrites so completion and backspacing aren't interrupted
+        // mid-edit; the resolver runs once typing has settled.
+        {
+            let mut generation = self.resolve_gen.lock().await;
+            *generation = generation.wrapping_add(1);
         }
-        if !edits.is_empty() {
-            let edit = WorkspaceEdit {
-                changes: Some(HashMap::from([(uri, edits)])),
-                ..Default::default()
-            };
-            if let Err(error) = self.client.apply_edit(edit).await {
-                self.client
-                    .log_message(MessageType::WARNING, format!("auto-resolve failed: {error}"))
-                    .await;
-            }
-        }
+        self.resolve_notify.notify_one();
+        let _ = uri_key;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {

@@ -59,6 +59,8 @@ lazy_static! {
         Regex::new(r"\s*@done(?:\([^)]*\))?").unwrap();
     static ref STRIP_CANCELLED: Regex =
         Regex::new(r"\s*@cancelled(?:\([^)]*\))?").unwrap();
+    static ref ORPHAN_DONE: Regex =
+        Regex::new(r"\s*\(\d{2}-\d{2}-\d{2} \d{2}:\d{2}\)").unwrap();
 }
 
 fn add_months(date: NaiveDate, amount: i32) -> NaiveDate {
@@ -428,8 +430,28 @@ pub fn resolve_undone_tag(line: &str) -> Option<String> {
     }
     let cleaned = STRIP_DONE.replace_all(content, "");
     let cleaned = STRIP_CANCELLED.replace_all(&cleaned, "");
+    let cleaned = ORPHAN_DONE.replace_all(&cleaned, "");
     let cleaned = SPACES.replace_all(&cleaned, " ").trim().to_string();
     Some(format!("{}☐ {}", indent, cleaned))
+}
+
+/// Apply all live task rewrites to one line, in order.
+pub fn resolve_line_all(line: &str) -> Option<String> {
+    let mut current = line.to_string();
+    let mut changed = false;
+    if let Some(resolved) = resolve_date_tags(&current) {
+        current = resolved;
+        changed = true;
+    }
+    if let Some(resolved) = resolve_done_tag(&current) {
+        current = resolved;
+        changed = true;
+    }
+    if let Some(resolved) = resolve_undone_tag(&current) {
+        current = resolved;
+        changed = true;
+    }
+    if changed { Some(current) } else { None }
 }
 
 /// Resolve date keywords and tags on every task line in the document.
@@ -612,5 +634,17 @@ mod tests {
         );
         assert!(resolve_undone_tag("  ✔ Call @done(26-11-26 10:00)").is_none());
         assert!(resolve_undone_tag("  ☐ Call @high").is_none());
+    }
+
+    #[test]
+    fn deleting_done_name_strips_orphan_timestamp() {
+        assert_eq!(
+            resolve_undone_tag("  ✔ Call @done(26-11-28 10:00) @high"),
+            None
+        );
+        assert_eq!(
+            resolve_undone_tag("  ✔ Call (26-11-28 10:00) @high"),
+            Some("  ☐ Call @high".to_string())
+        );
     }
 }
