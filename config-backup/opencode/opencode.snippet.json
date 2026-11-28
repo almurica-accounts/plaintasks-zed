@@ -1,0 +1,8 @@
+{
+  "plugins": [
+    "/home/willalmur/.config/opencode/local-plugins/plaintasks"
+  ],
+  "instructions": [
+    "/home/willalmur/.config/opencode/instructions/plaintasks-autocapture.md"
+  ]
+}

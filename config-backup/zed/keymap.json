@@ -1,0 +1,17 @@
+[
+  {
+    "context": "Editor && extension == todo",
+    "bindings": {
+      "alt-d": "editor::ToggleCodeActions"
+    }
+  },
+  {
+    "context": "Editor && extension == todo && !menu",
+    "bindings": {
+      "enter": [
+        "workspace::SendKeystrokes",
+        "enter \u2610 space"
+      ]
+    }
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "id": "aut_21a9ea7ec00145IyzTEUAMMiV9",
+  "name": "PlainTasks due reminders (all projects)",
+  "status": "active",
+  "trigger": {
+    "type": "cron",
+    "cron": "* * * * *",
+    "tz": "Asia/Dubai"
+  },
+  "action": {
+    "type": "shell",
+    "command": "node /home/willalmur/.config/opencode/local-plugins/plaintasks/bin/task-reminders.mjs"
+  },
+  "runtime_state": {
+    "notified_keys": "~/.local/state/plaintasks/notified.json",
+    "board_cache": "~/.local/state/plaintasks/boards.json",
+    "cache_refresh": "5 minutes"
+  }
+}

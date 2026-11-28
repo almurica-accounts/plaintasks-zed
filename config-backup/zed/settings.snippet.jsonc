@@ -1,0 +1,9 @@
+{
+  "languages": {
+    "Todo": {
+      "hard_tabs": true,
+      "tab_size": 2,
+      "auto_indent": "preserve_indent"
+    }
+  }
+}

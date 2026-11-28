@@ -1,0 +1,36 @@
+PlainTasks for Zed:
+  ☐ Syntax highlighting for .todo files @today
+  ☐ Support for projects, tags, and task states
+  ✔ Tree-sitter grammar implementation @done(25-01-18 14:30)
+  ✔ Publish to GitHub @done(25-01-30 00:45)
+
+this is just some normal text and should not be highlighted.
+☐
+☐
+
+Priority Tags:
+  ☐ Critical bug in production @critical
+  ☐ Review pull request @high
+  ☐ Update documentation @medium
+  ☐ Refactor old module @low
+
+Time Tracking:
+  ☐ Design new landing page @est(4h)
+  ☐ Write blog post @est(2h)
+  ✔ Setup CI/CD pipeline @done(25-01-28 16:00) @lasted(3h)
+
+Nested Projects:
+  Frontend:
+    ☐ Implement dark mode @high
+    ☐ Add keyboard shortcuts @medium
+    ✘ Use legacy framework @cancelled(25-01-20 09:00)
+
+  Backend:
+    ☐ Optimize database queries @critical
+    ☐ Add rate limiting @medium
+
+Archive:
+  ✔ Initial project setup @done(25-01-15 10:00)
+  ✔ Research Zed extension API @done(25-01-16 14:30)
+  ✔ Create Tree-sitter grammar @done(25-01-18 14:30)
+  ✘ TextMate grammar approach @cancelled(25-01-17 11:00)
