@@ -61,7 +61,8 @@ lazy_static! {
         Regex::new(r"\s*@cancelled(?:\([^)]*\))?").unwrap();
     static ref ORPHAN_DONE: Regex =
         Regex::new(r"\s*\(\d{2}-\d{2}-\d{2} \d{2}:\d{2}\)").unwrap();
-    static ref ARCHIVE_TAG: Regex = Regex::new(r"\s*@archive(?:\([^)]*\))?").unwrap();
+    static ref ARCHIVE_TAG: Regex = Regex::new(r"(?i)\s*@archive(?:\([^)]*\))?").unwrap();
+    static ref DONE_KEEP: Regex = Regex::new(r"@done(?:\([^)]*\))?").unwrap();
 }
 
 fn add_months(date: NaiveDate, amount: i32) -> NaiveDate {
@@ -511,16 +512,15 @@ fn routing_info(text: &str) -> (bool, Vec<String>) {
 fn complete_tagged_task(line: &str) -> Option<String> {
     let caps = TASK_LINE.captures(line)?;
     let content = caps.get(3)?.as_str();
+    let existing_done = DONE_KEEP
+        .find(content)
+        .map(|found| found.as_str().to_string())
+        .unwrap_or_else(|| format!("@done({})", Local::now().format("%y-%m-%d %H:%M")));
     let clean = STRIP_DONE.replace_all(content, "");
     let clean = STRIP_CANCELLED.replace_all(&clean, "");
     let clean = ARCHIVE_TAG.replace_all(&clean, "");
     let clean = SPACES.replace_all(&clean, " ").trim().to_string();
-    Some(format!(
-        "{}✔ {} @done({})",
-        caps.get(1)?.as_str(),
-        clean,
-        Local::now().format("%y-%m-%d %H:%M")
-    ))
+    Some(format!("{}✔ {} {}", caps.get(1)?.as_str(), clean, existing_done))
 }
 
 fn reindent_block(block: &[String], from: usize, to: usize) -> Vec<String> {
@@ -556,9 +556,6 @@ pub fn resolve_routing(content: &str) -> Option<String> {
             let Some(caps) = TASK_LINE.captures(line) else {
                 continue;
             };
-            if caps.get(2).map_or(true, |symbol| symbol.as_str() != "☐") {
-                continue;
-            }
             let Some(section) = enclosing_section(&sections, index) else {
                 continue;
             };
@@ -873,5 +870,13 @@ mod tests {
         let output = resolve_routing(input).unwrap();
         assert!(output.contains("Archive:\n\t✔ Old @done("));
         assert!(!output.contains("@archive"));
+    }
+
+    #[test]
+    fn archive_preserves_existing_done_timestamp() {
+        let input = "Inbox:\n  ✔ Old @done(26-11-28 04:46) @Archive\nArchive:\n";
+        let output = resolve_routing(input).unwrap();
+        assert!(output.contains("Archive:\n\t✔ Old @done(26-11-28 04:46)"));
+        assert!(!output.contains("@Archive"));
     }
 }

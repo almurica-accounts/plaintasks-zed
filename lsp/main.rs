@@ -161,6 +161,7 @@ impl LanguageServer for Backend {
             uri,
             DocumentState { content },
         );
+        self.resolve_notify.notify_one();
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
