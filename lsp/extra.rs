@@ -416,6 +416,22 @@ pub fn resolve_done_tag(line: &str) -> Option<String> {
     Some(format!("{}✔ {} @done({})", indent, cleaned, timestamp))
 }
 
+
+/// A done task whose @done tag was removed reverts to pending.
+pub fn resolve_undone_tag(line: &str) -> Option<String> {
+    let caps = TASK_LINE.captures(line)?;
+    let indent = caps.get(1)?.as_str();
+    let symbol = caps.get(2)?.as_str();
+    let content = caps.get(3)?.as_str();
+    if symbol != "✔" || DONE_ANY.is_match(content) {
+        return None;
+    }
+    let cleaned = STRIP_DONE.replace_all(content, "");
+    let cleaned = STRIP_CANCELLED.replace_all(&cleaned, "");
+    let cleaned = SPACES.replace_all(&cleaned, " ").trim().to_string();
+    Some(format!("{}☐ {}", indent, cleaned))
+}
+
 /// Resolve date keywords and tags on every task line in the document.
 pub fn resolve_file_dates(content: &str) -> Option<String> {
     let eol = if content.contains("\r\n") {
@@ -586,5 +602,15 @@ mod tests {
         let value = resolve_done_tag("  ☐ Call @done()").unwrap();
         assert!(value.contains("@done(2"));
         assert!(resolve_done_tag("  ✔ Call @done(26-11-26 10:00)").is_none());
+    }
+
+    #[test]
+    fn removing_done_tag_reverts_task() {
+        assert_eq!(
+            resolve_undone_tag("  ✔ Call client @high"),
+            Some("  ☐ Call client @high".to_string())
+        );
+        assert!(resolve_undone_tag("  ✔ Call @done(26-11-26 10:00)").is_none());
+        assert!(resolve_undone_tag("  ☐ Call @high").is_none());
     }
 }

@@ -111,6 +111,10 @@ impl LanguageServer for Backend {
                 updated = completed;
                 changed = true;
             }
+            if let Some(reverted) = extra::resolve_undone_tag(&updated) {
+                updated = reverted;
+                changed = true;
+            }
             if changed {
                 edits.push(TextEdit {
                     range: Range {
