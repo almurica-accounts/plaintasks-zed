@@ -102,21 +102,32 @@ impl LanguageServer for Backend {
                     .collect::<Vec<_>>();
                 for (uri, content) in snapshot {
                     let mut edits = Vec::new();
-                    for (line_number, line) in content.lines().enumerate() {
-                        if let Some(resolved) = extra::resolve_line_all(line) {
-                            edits.push(TextEdit {
-                                range: Range {
-                                    start: Position {
-                                        line: line_number as u32,
-                                        character: 0,
+                    if let Some(routed) = extra::resolve_routing(&content) {
+                        let line_count = content.lines().count() as u32;
+                        edits.push(TextEdit {
+                            range: Range {
+                                start: Position { line: 0, character: 0 },
+                                end: Position { line: line_count, character: 0 },
+                            },
+                            new_text: routed,
+                        });
+                    } else {
+                        for (line_number, line) in content.lines().enumerate() {
+                            if let Some(resolved) = extra::resolve_line_all(line) {
+                                edits.push(TextEdit {
+                                    range: Range {
+                                        start: Position {
+                                            line: line_number as u32,
+                                            character: 0,
+                                        },
+                                        end: Position {
+                                            line: line_number as u32,
+                                            character: u32::MAX,
+                                        },
                                     },
-                                    end: Position {
-                                        line: line_number as u32,
-                                        character: u32::MAX,
-                                    },
-                                },
-                                new_text: resolved,
-                            });
+                                    new_text: resolved,
+                                });
+                            }
                         }
                     }
                     if edits.is_empty() {

@@ -61,6 +61,7 @@ lazy_static! {
         Regex::new(r"\s*@cancelled(?:\([^)]*\))?").unwrap();
     static ref ORPHAN_DONE: Regex =
         Regex::new(r"\s*\(\d{2}-\d{2}-\d{2} \d{2}:\d{2}\)").unwrap();
+    static ref ARCHIVE_TAG: Regex = Regex::new(r"\s*@archive(?:\([^)]*\))?").unwrap();
 }
 
 fn add_months(date: NaiveDate, amount: i32) -> NaiveDate {
@@ -411,6 +412,248 @@ pub fn resolve_undone_tag(line: &str) -> Option<String> {
     Some(format!("{}☐ {}", indent, cleaned))
 }
 
+
+#[derive(Clone)]
+struct BoardSection {
+    name: String,
+    path: Vec<String>,
+    indent: usize,
+    line: usize,
+    end: usize,
+}
+
+fn normalize_name(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .flat_map(|ch| ch.to_lowercase())
+        .collect()
+}
+
+fn board_sections(lines: &[String]) -> Vec<BoardSection> {
+    let mut stack: Vec<(usize, String)> = Vec::new();
+    let mut sections = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if let Some(caps) = SECTION_LINE.captures(line) {
+            let indent = indent_level(line);
+            while stack.last().map_or(false, |(level, _)| *level >= indent) {
+                stack.pop();
+            }
+            let name = caps.get(2).unwrap().as_str().trim().to_string();
+            let mut path = stack.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>();
+            path.push(name.clone());
+            sections.push(BoardSection {
+                name: name.clone(),
+                path,
+                indent,
+                line: index,
+                end: lines.len(),
+            });
+            stack.push((indent, name));
+        }
+    }
+    for index in 0..sections.len() {
+        let end = sections[index + 1..]
+            .iter()
+            .find(|section| section.indent <= sections[index].indent)
+            .map(|section| section.line)
+            .unwrap_or(lines.len());
+        sections[index].end = end;
+    }
+    sections
+}
+
+fn enclosing_section<'a>(sections: &'a [BoardSection], line: usize) -> Option<&'a BoardSection> {
+    sections
+        .iter()
+        .filter(|section| section.line < line && section.end > line)
+        .max_by_key(|section| section.line)
+}
+
+fn is_meta_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "today" | "high" | "medium" | "low" | "critical" | "done" | "cancelled"
+            | "started" | "lasted" | "est" | "created" | "blocked" | "waiting"
+            | "due" | "section" | "project" | "inbox" | "archive"
+    )
+}
+
+fn routing_info(text: &str) -> (bool, Vec<String>) {
+    let mut archive = false;
+    let mut candidates = Vec::new();
+    for caps in TAG.captures_iter(text) {
+        let raw = caps.get(1).unwrap().as_str();
+        let body = raw.trim_start_matches('@');
+        let (name, value) = match body.split_once('(') {
+            Some((name, value)) => (name, Some(value.trim_end_matches(')'))),
+            None => (body, None),
+        };
+        let lower = name.to_lowercase();
+        if lower == "archive" {
+            archive = true;
+            continue;
+        }
+        if is_meta_tag(&lower) {
+            continue;
+        }
+        if (lower == "section" || lower == "project") && value.is_some() {
+            candidates.push(value.unwrap().to_string());
+        } else {
+            candidates.push(name.to_string());
+            if let Some(value) = value {
+                candidates.push(value.to_string());
+            }
+        }
+    }
+    (archive, candidates)
+}
+
+fn complete_tagged_task(line: &str) -> Option<String> {
+    let caps = TASK_LINE.captures(line)?;
+    let content = caps.get(3)?.as_str();
+    let clean = STRIP_DONE.replace_all(content, "");
+    let clean = STRIP_CANCELLED.replace_all(&clean, "");
+    let clean = ARCHIVE_TAG.replace_all(&clean, "");
+    let clean = SPACES.replace_all(&clean, " ").trim().to_string();
+    Some(format!(
+        "{}✔ {} @done({})",
+        caps.get(1)?.as_str(),
+        clean,
+        Local::now().format("%y-%m-%d %H:%M")
+    ))
+}
+
+fn reindent_block(block: &[String], from: usize, to: usize) -> Vec<String> {
+    block
+        .iter()
+        .map(|line| {
+            if line.trim().is_empty() {
+                return line.clone();
+            }
+            let level = indent_level(line);
+            format!("{}{}", tabs(to + level.saturating_sub(from)), line.trim_start())
+        })
+        .collect()
+}
+
+/// Move Inbox tasks to an existing section named by one of their tags.
+/// @archive marks the task done and moves it to Archive.
+pub fn resolve_routing(content: &str) -> Option<String> {
+    let eol = if content.contains("\r\n") {
+        "\r\n"
+    } else if content.contains('\r') {
+        "\r"
+    } else {
+        "\n"
+    };
+    let mut lines: Vec<String> = content.lines().map(|line| line.to_string()).collect();
+    let mut moved = false;
+
+    for _ in 0..20 {
+        let sections = board_sections(&lines);
+        let mut found = None;
+        for (index, line) in lines.iter().enumerate() {
+            let Some(caps) = TASK_LINE.captures(line) else {
+                continue;
+            };
+            if caps.get(2).map_or(true, |symbol| symbol.as_str() != "☐") {
+                continue;
+            }
+            let Some(section) = enclosing_section(&sections, index) else {
+                continue;
+            };
+            let first = section
+                .path
+                .first()
+                .map(|name| normalize_name(name))
+                .unwrap_or_default();
+            if first != "inbox" {
+                continue;
+            }
+            let (archive, candidates) = routing_info(caps.get(3)?.as_str());
+            let target = if archive {
+                sections
+                    .iter()
+                    .find(|section| {
+                        section.path.len() == 1 && normalize_name(&section.name) == "archive"
+                    })
+                    .cloned()
+            } else {
+                sections
+                    .iter()
+                    .filter(|section| {
+                        let first = section
+                            .path
+                            .first()
+                            .map(|name| normalize_name(name))
+                            .unwrap_or_default();
+                        first != "inbox" && first != "archive"
+                    })
+                    .filter(|section| {
+                        let leaf = normalize_name(&section.name);
+                        let full = normalize_name(&section.path.join("/"));
+                        candidates
+                            .iter()
+                            .any(|candidate| normalize_name(candidate) == leaf || normalize_name(candidate) == full)
+                    })
+                    .min_by_key(|section| (section.path.len(), section.line))
+                    .cloned()
+            };
+            if let Some(target) = target {
+                if target.line == section.line {
+                    continue;
+                }
+                found = Some((index, target, archive));
+                break;
+            }
+        }
+        let Some((task_index, target, archive)) = found else {
+            break;
+        };
+
+        let task_indent = indent_level(&lines[task_index]);
+        let mut end = task_index + 1;
+        while end < lines.len() {
+            let line = &lines[end];
+            if (TASK_LINE.is_match(line) || SECTION_LINE.is_match(line))
+                && indent_level(line) <= task_indent
+            {
+                break;
+            }
+            end += 1;
+        }
+        let mut block = lines[task_index..end].to_vec();
+        if archive {
+            if let Some(completed) = complete_tagged_task(&block[0]) {
+                block[0] = completed;
+            }
+        }
+        lines.drain(task_index..end);
+
+        let updated_sections = board_sections(&lines);
+        let Some(destination) = updated_sections
+            .iter()
+            .find(|section| section.path == target.path)
+            .cloned()
+        else {
+            break;
+        };
+        moved = true;
+        let adjusted = reindent_block(&block, task_indent, destination.indent + 1);
+        let insert_at = destination.end.min(lines.len());
+        lines.splice(insert_at..insert_at, adjusted);
+    }
+
+    if !moved {
+        return None;
+    }
+    while lines.last().map_or(false, |line| line.is_empty()) {
+        lines.pop();
+    }
+    lines.push(String::new());
+    Some(lines.join(eol))
+}
+
 /// Apply all live task rewrites to one line, in order.
 pub fn resolve_line_all(line: &str) -> Option<String> {
     let mut current = line.to_string();
@@ -609,5 +852,26 @@ mod tests {
             resolve_undone_tag("  ✔ Call (26-11-28 10:00) @high"),
             Some("  ☐ Call @high".to_string())
         );
+    }
+
+    #[test]
+    fn tag_routes_task_to_existing_section() {
+        let input = "Inbox:\n  ☐ Call @frontend\nFrontend:\nArchive:\n";
+        let output = resolve_routing(input).unwrap();
+        assert!(output.contains("Inbox:\nFrontend:\n\t☐ Call @frontend\nArchive:\n"));
+    }
+
+    #[test]
+    fn tag_ignores_unknown_section() {
+        let input = "Inbox:\n  ☐ Call @unknown\nFrontend:\nArchive:\n";
+        assert!(resolve_routing(input).is_none());
+    }
+
+    #[test]
+    fn archive_tag_completes_and_moves_task() {
+        let input = "Inbox:\n  ☐ Old @archive\nArchive:\n";
+        let output = resolve_routing(input).unwrap();
+        assert!(output.contains("Archive:\n\t✔ Old @done("));
+        assert!(!output.contains("@archive"));
     }
 }
