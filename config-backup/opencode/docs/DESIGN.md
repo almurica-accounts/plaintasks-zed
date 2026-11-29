@@ -175,11 +175,13 @@ and change nothing. No match returns an error and changes nothing.
   attribute, not `language` (the upstream README's `language == Todo` example is
   outdated and silently matches nothing). None of this is required for the
   OpenCode tools to work.
-- Reminders are OpenCode-side, not extension-side: a scheduled job checks all
-  `tasks.todo` files under `~/Projects` every minute and sends a `notify-send`
-  popup 10 minutes before each task's due time (including when Zed is closed).
+- Reminders are not extension-side. They come from two independent jobs:
+  an OpenCode automation posts a synthetic in-session message, and a systemd
+  user timer sends a desktop `notify-send` popup. Both scan every `tasks.todo`
+  under `~/Projects` every minute, 10 minutes before each due time.
   `@due(YYYY-MM-DD HH:MM)` is supported; date-only tags default to 09:00.
-  Deduplication state lives in `~/.local/state/plaintasks/notified.json`.
+  Dedupe state is per channel: `notified-opencode.json` and `notified-system.json`
+  under `~/.local/state/plaintasks/`.
 - Without Zed, use any text editor, `cat tasks.todo`, or `tasks_list` to read
   the board. The plugin's output remains canonical PlainTasks syntax.
 - Manual edits in other editors are just file changes; only tool calls trigger
