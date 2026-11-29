@@ -178,7 +178,7 @@ and change nothing. No match returns an error and changes nothing.
 - Reminders are not extension-side. They come from two independent jobs:
   an OpenCode automation posts a synthetic in-session message, and a systemd
   user timer sends a desktop `notify-send` popup. Both scan every `tasks.todo`
-  under `~/Projects` every minute, 10 minutes before each due time.
+  under `~/Projects` every 5 minutes, 15 minutes before each due time.
   `@due(YYYY-MM-DD HH:MM)` is supported; date-only tags default to 09:00.
   Dedupe state is per channel: `notified-opencode.json` and `notified-system.json`
   under `~/.local/state/plaintasks/`.

@@ -16,7 +16,7 @@ const STATE = process.env.PLAINTASKS_REMINDER_STATE ||
   join(homedir(), ".local", "state", "plaintasks", `notified-${MODE}.json`);
 const BOARD_CACHE = process.env.PLAINTASKS_BOARD_CACHE ||
   join(homedir(), ".local", "state", "plaintasks", "boards.json");
-const LEAD_MS = 10 * 60 * 1000;
+const LEAD_MS = 15 * 60 * 1000;
 const CACHE_MAX_MS = 5 * 60 * 1000;
 
 const SKIP_DIRS = new Set([
@@ -142,7 +142,7 @@ if (due.length > 0) {
   const overdue = due.filter((task) => task.overdue).length;
   const title = overdue
     ? `PlainTasks: ${due.length} task(s) due now (${overdue} overdue)`
-    : `PlainTasks: ${due.length} task(s) due in 10 minutes`;
+    : `PlainTasks: ${due.length} task(s) due in 15 minutes`;
   const body = due
     .map(
       (task) =>
