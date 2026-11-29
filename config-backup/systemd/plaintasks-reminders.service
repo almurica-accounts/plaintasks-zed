@@ -5,4 +5,5 @@ Description=PlainTasks due-date desktop reminders
 Type=oneshot
 Environment=DISPLAY=:0
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+Environment=NODE_OPTIONS=
 ExecStart=/usr/bin/node /home/willalmur/.local/share/plaintasks/task-reminders.mjs system
