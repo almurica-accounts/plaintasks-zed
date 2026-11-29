@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,9 +10,10 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 process.env.DISPLAY ||= ":0";
 process.env.DBUS_SESSION_BUS_ADDRESS ||= "unix:path=/run/user/1000/bus";
 
+const MODE = process.argv[2] === "opencode" ? "opencode" : "system";
 const ROOT = process.env.PLAINTASKS_PROJECTS_ROOT || join(homedir(), "Projects");
 const STATE = process.env.PLAINTASKS_REMINDER_STATE ||
-  join(homedir(), ".local", "state", "plaintasks", "notified.json");
+  join(homedir(), ".local", "state", "plaintasks", `notified-${MODE}.json`);
 const BOARD_CACHE = process.env.PLAINTASKS_BOARD_CACHE ||
   join(homedir(), ".local", "state", "plaintasks", "boards.json");
 const LEAD_MS = 10 * 60 * 1000;
@@ -148,23 +149,46 @@ if (due.length > 0) {
         `${task.overdue ? "OVERDUE" : "IN 10 MIN"}  ${task.title} (${stamp(task.at)})\n    ${task.where}`,
     )
     .join("\n");
-  const urgency = overdue ? "critical" : "normal";
-  // A detached waiter keeps the click action alive for 5 minutes without
-  // blocking the minute-by-minute reminder check.
-  const child = spawn(
-    process.execPath,
-    [
-      join(SCRIPT_DIR, "notify-click.mjs"),
-      title,
-      body,
-      due[0].file,
-      urgency,
-      "300",
-    ],
-    { detached: true, stdio: "ignore", env: process.env },
-  );
-  child.unref();
-  console.log(`${title}\n${body}\n(click the notification to open the board)`);
+  if (MODE === "opencode") {
+    const session = process.env.OPENCODE_SESSION_ID;
+    if (session) {
+      const payload = JSON.stringify({
+        text: `${title}\n${body}`,
+        description: "Task reminder",
+        resume: false,
+      });
+      try {
+        execFileSync(
+          "opencode",
+          ["api", "post", `/api/session/${session}/synthetic`, "--data", payload],
+          { env: process.env, stdio: "ignore" },
+        );
+        console.log(`${title}\n${body}\n(in-OpenCode notification sent)`);
+      } catch (error) {
+        console.log(`Failed to send in-OpenCode notification: ${error.message}`);
+      }
+    } else {
+      console.log(`${title}\n${body}\n(no OPENCODE_SESSION_ID; message not sent)`);
+    }
+  } else {
+    const urgency = overdue ? "critical" : "normal";
+    // A detached waiter keeps the click action alive for 5 minutes without
+    // blocking the minute-by-minute reminder check.
+    const child = spawn(
+      process.execPath,
+      [
+        join(SCRIPT_DIR, "notify-click.mjs"),
+        title,
+        body,
+        due[0].file,
+        urgency,
+        "300",
+      ],
+      { detached: true, stdio: "ignore", env: process.env },
+    );
+    child.unref();
+    console.log(`${title}\n${body}\n(click the notification to open the board)`);
+  }
 } else {
   console.log("No reminders due.");
 }

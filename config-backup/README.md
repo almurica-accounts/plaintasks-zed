@@ -1,8 +1,8 @@
 # PlainTasks configuration backup
 
-This is a backup of the OpenCode-side PlainTasks setup and the related Zed
-configuration. It is documentation/source, not an installer. Paths contain the
-original home directory (`/home/willalmur`); adjust them if restoring elsewhere.
+Backup of the PlainTasks setup: OpenCode plugin/config, in-OpenCode reminders,
+system desktop reminders, and related Zed configuration. Documentation/source,
+not an installer. Paths contain the original home (`/home/willalmur`); adjust them.
 
 ## Contents
 
@@ -11,36 +11,53 @@ opencode/
   plugin/                OpenCode plugin source (index.js, lib/, test/, fixtures/)
   docs/                  DESIGN.md, PLAN.md, PROGRESS.md
   instructions/          ambient auto-capture instruction
-  bin/                   reminder scripts (detached click waiter + scanner)
+  bin/                   reminder scanner + detached click waiter
   opencode.snippet.json  plugin + instructions entries for opencode.json
-  automation.json        daily/minute reminder automation definition
+  automation.json        in-OpenCode reminder automation
+systemd/
+  plaintasks-reminders.service   oneshot desktop notification job
+  plaintasks-reminders.timer     triggers the service every minute
 zed/
-  keymap.json            full Zed keymap for Todo files
+  keymap.json            global keymap for Todo files
   settings.snippet.jsonc Todo language settings (tabs + indentation)
 ```
+
+## Reminder channels
+
+- **In OpenCode:** the automation runs the scanner with the `opencode` argument
+  and posts a synthetic message to the active session via
+  `opencode api post /api/session/$OPENCODE_SESSION_ID/synthetic`
+  (`resume: false`, so it doesn't start an agent turn).
+- **Desktop:** a systemd user timer runs the scanner with the `system`
+  argument once a minute and uses `notify-send`. This is independent of
+  OpenCode and Zed; linger is enabled so it also runs after logout.
+
+Dedupe state is split per channel: `~/.local/state/plaintasks/notified-opencode.json`
+and `notified-system.json`. Runtime board cache: `boards.json` (5-minute refresh).
 
 ## Restore: OpenCode
 
 1. Copy `opencode/plugin/` to `~/.config/opencode/local-plugins/plaintasks/`.
 2. Copy `opencode/instructions/plaintasks-autocapture.md` to
    `~/.config/opencode/instructions/`.
-3. Merge `opencode.snippet.json` into `~/.config/opencode/opencode.json`
-   (append to the existing `plugins` and `instructions` arrays; do not replace).
-4. Copy `opencode/bin/*.mjs` into the plugin's `bin/` directory and make them
-   executable.
-5. Recreate the automation from `opencode/automation.json` with the OpenCode
-   automation tool (cron `* * * * *`, timezone `Asia/Dubai`, shell action).
-6. Run tests from the plugin directory: `node --test test/*.test.mjs`.
+3. Merge `opencode.snippet.json` into `~/.config/opencode/opencode.json`.
+4. Copy `opencode/bin/*.mjs` into the plugin's `bin/` directory.
+5. Recreate the automation from `opencode/automation.json`.
+6. Run tests: `node --test test/*.test.mjs` from the plugin directory.
 
-Runtime dedupe/cache files live in `~/.local/state/plaintasks/` and are
-intentionally not backed up.
+## Restore: desktop reminders
+
+1. Copy `opencode/bin/*.mjs` to `~/.local/share/plaintasks/`.
+2. Copy `systemd/*.service` and `*.timer` to `~/.config/systemd/user/`.
+3. `systemctl --user daemon-reload && systemctl --user enable --now plaintasks-reminders.timer`
+4. Optional: `loginctl enable-linger "$USER"` to keep it running after logout.
 
 ## Restore: Zed
 
-1. Keep this fork's `plaintasks-lsp` binary installed at
-   `~/.local/bin/plaintasks-lsp`, and the PlainTasks extension installed in Zed.
-2. Merge the bindings from `zed/keymap.json` into `~/.config/zed/keymap.json`.
+1. Keep this fork's `plaintasks-lsp` at `~/.local/bin/plaintasks-lsp` and the
+   PlainTasks extension installed in Zed.
+2. Merge `zed/keymap.json` into `~/.config/zed/keymap.json`.
 3. Merge `zed/settings.snippet.jsonc` into the `languages.Todo` block of
    `~/.config/zed/settings.json`.
 
-No credentials, API keys, or customer data are included in this backup.
+No credentials, API keys, or customer data are included.

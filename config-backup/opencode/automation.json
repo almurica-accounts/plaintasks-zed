@@ -1,6 +1,6 @@
 {
-  "id": "aut_21a9ea7ec00145IyzTEUAMMiV9",
-  "name": "PlainTasks due reminders (all projects)",
+  "id": "aut_229a12f200018Au216js3YhVCA",
+  "name": "PlainTasks due reminders (in OpenCode)",
   "status": "active",
   "trigger": {
     "type": "cron",
@@ -9,10 +9,11 @@
   },
   "action": {
     "type": "shell",
-    "command": "node /home/willalmur/.config/opencode/local-plugins/plaintasks/bin/task-reminders.mjs"
+    "command": "node /home/willalmur/.config/opencode/local-plugins/plaintasks/bin/task-reminders.mjs opencode"
   },
   "runtime_state": {
-    "notified_keys": "~/.local/state/plaintasks/notified.json",
+    "in_app_notified": "~/.local/state/plaintasks/notified-opencode.json",
+    "system_notified": "~/.local/state/plaintasks/notified-system.json",
     "board_cache": "~/.local/state/plaintasks/boards.json",
     "cache_refresh": "5 minutes"
   }
